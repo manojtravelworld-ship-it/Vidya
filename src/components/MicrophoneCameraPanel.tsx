@@ -29,6 +29,7 @@ export const MicrophoneCameraPanel: React.FC<MicrophoneCameraPanelProps> = ({
   const [micLevel, setMicLevel] = useState(0);
   const [transcript, setTranscript] = useState('Click mic and ask a question...');
   const [aiReply, setAiReply] = useState('');
+  const [displayedReply, setDisplayedReply] = useState('');
   const [isLocalThinking, setIsLocalThinking] = useState(false);
   const [isLocalSpeaking, setIsLocalSpeaking] = useState(false);
 
@@ -190,8 +191,9 @@ export const MicrophoneCameraPanel: React.FC<MicrophoneCameraPanelProps> = ({
       // Clean markdown tags and speaker prefixes like *(Answered by ...)*
       const cleanText = text
         .replace(/\*\(Answered by [^*]+\)\*/gi, '')
-        .replace(/[#*`_\[\]()$]/g, '')
-        .slice(0, 220);
+        .replace(/[#*`_\[\]()${}\\]/g, '') // Added { } and \ to the cleanup
+        .replace(/mathbf/g, '') // Specifically remove mathbf
+        .slice(0, 500);
 
       const utterance = new SpeechSynthesisUtterance(cleanText);
       utterance.lang = 'en-US';
@@ -373,6 +375,31 @@ export const MicrophoneCameraPanel: React.FC<MicrophoneCameraPanelProps> = ({
   };
 
   useEffect(() => {
+    if (!aiReply) {
+      setDisplayedReply('');
+      return;
+    }
+
+    const cleanText = aiReply
+      .replace(/\*\(Answered by [^*]+\)\*/gi, '')
+      .replace(/[#*`_\[\]()${}\\]/g, '') // Added { } and \ to the cleanup
+      .replace(/mathbf/g, '') // Specifically remove mathbf
+      .slice(0, 500);
+
+    let i = 0;
+    setDisplayedReply('');
+    const timer = setInterval(() => {
+      if (i < cleanText.length) {
+        setDisplayedReply((prev) => prev + cleanText.charAt(i));
+        i++;
+      } else {
+        clearInterval(timer);
+      }
+    }, 30);
+    return () => clearInterval(timer);
+  }, [aiReply]);
+
+  useEffect(() => {
     return () => {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
@@ -551,8 +578,8 @@ export const MicrophoneCameraPanel: React.FC<MicrophoneCameraPanelProps> = ({
                       </button>
                     </div>
                   </div>
-                  <div className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap font-sans text-left">
-                    {aiReply}
+                  <div className="text-xs text-slate-100 leading-relaxed whitespace-pre-wrap font-serif italic text-left tracking-wide">
+                    {displayedReply}
                   </div>
                   <p className="text-[8px] text-slate-500 border-t border-white/5 pt-1.5 italic mt-1 leading-normal text-left">
                     💡 Chrome iframe sandbox limits automatic speech. If audio is silent, click "Speak Aloud" or click the flashing **"Fix Mic/Voice (New Tab)"** button at the top-right!

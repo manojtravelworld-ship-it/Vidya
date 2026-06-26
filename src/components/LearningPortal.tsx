@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
+import { StudentSettings } from './StudentSettings';
 
 interface LearningPortalProps {
   currentView: string; // 'dashboard' | 'classroom' | 'lesson-studio' | 'story-quest' | 'virtual-lab'
@@ -15,6 +16,8 @@ interface LearningPortalProps {
   micVolume: number;
   aiResponseTrigger: (prompt: string, speaker: string, callback: (res: string) => void) => void;
   isThinking: boolean;
+  selectedSubject: string;
+  setSelectedSubject: (subject: string) => void;
 }
 
 export const LearningPortal: React.FC<LearningPortalProps> = ({
@@ -22,7 +25,9 @@ export const LearningPortal: React.FC<LearningPortalProps> = ({
   onViewChange,
   micVolume,
   aiResponseTrigger,
-  isThinking
+  isThinking,
+  selectedSubject,
+  setSelectedSubject
 }) => {
   // Shared States
   const [streak, setStreak] = useState(9);
@@ -526,6 +531,7 @@ export const LearningPortal: React.FC<LearningPortalProps> = ({
       {/* Tabs list with indicators */}
       <div className="flex border-b border-slate-800 pb-2 overflow-x-auto gap-4 scrollbar-none">
         {[
+          { key: 'settings', label: 'Student Settings', icon: Settings },
           { key: 'dashboard', label: 'Student Desk', icon: Layers },
           { key: 'classroom', label: 'Multi-Agent Classroom', icon: Users },
           { key: 'lesson-studio', label: 'One-Click Lesson Studio', icon: Brain },
@@ -549,6 +555,16 @@ export const LearningPortal: React.FC<LearningPortalProps> = ({
           );
         })}
       </div>
+
+      {/* -------------------- 0. SETTINGS VIEW -------------------- */}
+      {currentView === 'settings' && (
+        <StudentSettings 
+          currentView={'default'} 
+          onViewChange={() => {}} 
+          selectedSubject={selectedSubject} 
+          setSelectedSubject={setSelectedSubject} 
+        />
+      )}
 
       {/* -------------------- 1. DASHBOARD VIEW -------------------- */}
       {currentView === 'dashboard' && (

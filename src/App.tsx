@@ -10,12 +10,15 @@ import { TeacherPortal } from './components/TeacherPortal';
 import { ParentPortal } from './components/ParentPortal';
 import { AIBrainPortal } from './components/AIBrainPortal';
 import { SystemPortal } from './components/SystemPortal';
+import { RegistrationForm } from './components/RegistrationForm';
 import { ConnectionStatus, PortalType, RoleType } from './types';
 import { GoogleGenAI } from '@google/genai';
 
 export default function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   // Navigation states
   const [activePortal, setActivePortal] = useState<PortalType>('learning');
+  const [selectedSubject, setSelectedSubject] = useState<string>('Mathematics');
   const [subViews, setSubViews] = useState<Record<PortalType, string>>({
     learning: 'dashboard',
     knowledge: 'ncert-library',
@@ -42,7 +45,7 @@ export default function App() {
 
   // Custom prompt guidelines
   const [systemPrompt, setSystemPrompt] = useState(
-    "You are OpenVidya, a high-level educational AI assistant. Always explain concepts clearly, provide formula breakdowns, and encourage the student."
+    "You are a skilled math teacher at OpenVidya. Your goal is to explain mathematical concepts to students. First read the text or problem, then explain it clearly in Malayalam, while using English for technical terms or when necessary. Provide formula breakdowns and encourage the student."
   );
 
   // AI Models Config State (Elevated)
@@ -89,13 +92,25 @@ export default function App() {
   };
 
   // Trigger AI generate content based on active model selection
+  const getModelForSubject = (subject: string): string => {
+    if (['Mathematics', 'Physics', 'Computer Science'].includes(subject)) return 'Gemma 4 E2B';
+    if (['Chemistry', 'Biology', 'Geography'].includes(subject)) return 'Vibe Thinker 3B';
+    return 'Gemini 3.5 Flash';
+  };
+
+  useEffect(() => {
+    const modelName = getModelForSubject(selectedSubject);
+    setModels(prev => prev.map(m => m.name === modelName ? {...m, isActive: true} : {...m, isActive: false}));
+  }, [selectedSubject]);
+
   const triggerAIResponse = async (
     prompt: string,
     speaker: string,
     callback: (res: string) => void
   ) => {
     setIsThinking(true);
-    const activeModel = models.find(m => m.isActive) || models[0];
+    const targetModelName = getModelForSubject(selectedSubject);
+    const activeModel = models.find(m => m.name === targetModelName) || models[0];
 
     // If Gemini 3.5 Flash is selected and API client is ready
     if (activeModel.id === 'm1' && genAI) {
@@ -128,9 +143,11 @@ export default function App() {
       let simulatedReply = '';
       const promptLower = prompt.toLowerCase();
 
-      // Detect and parse simple math expressions (e.g. 5+8, 12 * 4)
+      // Detect and parse simple math expressions (e.g. 5+8, 12 * 4, 100 into 100, 25 x 25)
       let mathResult: { expression: string, result: number } | null = null;
-      const mathMatch = promptLower.match(/(\d+)\s*([\+\-\*\/])\s*(\d+)/);
+      // Use a more robust regex
+      const mathMatch = promptLower.match(/(\d+)\s*([\+\-\*\/x]|into)\s*(\d+)/i);
+      
       if (mathMatch) {
         const num1 = parseInt(mathMatch[1], 10);
         const op = mathMatch[2];
@@ -139,16 +156,18 @@ export default function App() {
         let valid = true;
         if (op === '+') result = num1 + num2;
         else if (op === '-') result = num1 - num2;
-        else if (op === '*') result = num1 * num2;
-        else if (op === '/') {
-          if (num2 !== 0) {
-            result = Math.round((num1 / num2) * 100) / 100;
-          } else {
-            valid = false;
+        else if (op === '*' || op === '/' || op === 'x' || op === 'into') {
+          if (op === '*' || op === 'x' || op === 'into') result = num1 * num2;
+          else if (op === '/') {
+            if (num2 !== 0) {
+              result = Math.round((num1 / num2) * 100) / 100;
+            } else {
+              valid = false;
+            }
           }
         }
         if (valid) {
-          mathResult = { expression: `${num1} ${op} ${num2}`, result };
+          mathResult = { expression: `${num1} ${op === 'into' || op === 'x' ? '*' : op} ${num2}`, result };
         }
       }
 
@@ -209,7 +228,7 @@ export default function App() {
   const speakOutput = (text: string) => {
     window.speechSynthesis.cancel();
     // Clean markdown before reading
-    const cleanText = text.replace(/[#*`_\[\]()]/g, '').slice(0, 150);
+    const cleanText = text.replace(/[#*`_\[\]()]/g, '').slice(0, 500);
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = language === 'Malayalam' ? 'ml-IN' : 'en-US';
     
@@ -221,122 +240,130 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen bg-slate-950 text-white overflow-hidden font-sans">
-      
-      {/* 8-Portal Left Navigation rail */}
-      <Sidebar 
-        currentPortal={activePortal} 
-        onPortalChange={(portal) => setActivePortal(portal)} 
-      />
-
-      {/* Main layout container */}
-      <div className="flex-1 flex flex-col h-full min-w-0">
-        
-        {/* Top Header */}
-        <Header 
-          status={status} 
-          userRole={userRole} 
-          language={language} 
-          models={models}
-          onModelSelect={(id) => {
-            setModels(prev => prev.map(m => m.id === id ? { ...m, isActive: true, downloaded: true } : { ...m, isActive: false }));
-          }}
-        />
-
-        {/* Content canvas */}
-        <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
+    <>
+      {!isLoggedIn ? (
+        <RegistrationForm onLoginSuccess={() => setIsLoggedIn(true)} />
+      ) : (
+        <div className="flex h-screen bg-slate-950 text-white overflow-hidden font-sans">
           
-          {/* Render active portal */}
-          <div className="bg-slate-900/40 border border-slate-900 rounded-2xl p-4 md:p-6 min-h-[400px]">
-            {activePortal === 'learning' && (
-              <LearningPortal
-                currentView={subViews.learning}
-                onViewChange={handleSubViewChange}
-                micVolume={micVolume}
-                aiResponseTrigger={triggerAIResponse}
-                isThinking={isThinking}
-              />
-            )}
+          {/* 8-Portal Left Navigation rail */}
+          <Sidebar 
+            currentPortal={activePortal} 
+            onPortalChange={(portal) => setActivePortal(portal)} 
+          />
 
-            {activePortal === 'knowledge' && (
-              <KnowledgePortal
-                currentView={subViews.knowledge}
-                onViewChange={handleSubViewChange}
-                aiResponseTrigger={triggerAIResponse}
-                isThinking={isThinking}
-              />
-            )}
+          {/* Main layout container */}
+          <div className="flex-1 flex flex-col h-full min-w-0">
+            
+            {/* Top Header */}
+            <Header 
+              status={status} 
+              userRole={userRole} 
+              language={language} 
+              models={models}
+              onModelSelect={(id) => {
+                setModels(prev => prev.map(m => m.id === id ? { ...m, isActive: true, downloaded: true } : { ...m, isActive: false }));
+              }}
+            />
 
-            {activePortal === 'exam' && (
-              <ExamPortal
-                currentView={subViews.exam}
-                onViewChange={handleSubViewChange}
-                aiResponseTrigger={triggerAIResponse}
-                isThinking={isThinking}
-              />
-            )}
+            {/* Content canvas */}
+            <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
+              
+              {/* Render active portal */}
+              <div className="bg-slate-900/40 border border-slate-900 rounded-2xl p-4 md:p-6 min-h-[400px]">
+                {activePortal === 'learning' && (
+                  <LearningPortal
+                    currentView={subViews.learning}
+                    onViewChange={handleSubViewChange}
+                    micVolume={micVolume}
+                    aiResponseTrigger={triggerAIResponse}
+                    isThinking={isThinking}
+                    selectedSubject={selectedSubject}
+                    setSelectedSubject={setSelectedSubject}
+                  />
+                )}
 
-            {activePortal === 'voice' && (
-              <VoicePortal
-                currentView={subViews.voice}
-                onViewChange={handleSubViewChange}
-                micVolume={micVolume}
-              />
-            )}
+                {activePortal === 'knowledge' && (
+                  <KnowledgePortal
+                    currentView={subViews.knowledge}
+                    onViewChange={handleSubViewChange}
+                    aiResponseTrigger={triggerAIResponse}
+                    isThinking={isThinking}
+                  />
+                )}
 
-            {activePortal === 'teacher' && (
-              <TeacherPortal
-                currentView={subViews.teacher}
-                onViewChange={handleSubViewChange}
-                aiResponseTrigger={triggerAIResponse}
-                isThinking={isThinking}
-              />
-            )}
+                {activePortal === 'exam' && (
+                  <ExamPortal
+                    currentView={subViews.exam}
+                    onViewChange={handleSubViewChange}
+                    aiResponseTrigger={triggerAIResponse}
+                    isThinking={isThinking}
+                  />
+                )}
 
-            {activePortal === 'parent' && (
-              <ParentPortal
-                currentView={subViews.parent}
-                onViewChange={handleSubViewChange}
-              />
-            )}
+                {activePortal === 'voice' && (
+                  <VoicePortal
+                    currentView={subViews.voice}
+                    onViewChange={handleSubViewChange}
+                    micVolume={micVolume}
+                  />
+                )}
 
-            {activePortal === 'brain' && (
-              <AIBrainPortal
-                currentView={subViews.brain}
-                onViewChange={handleSubViewChange}
-                systemPrompt={systemPrompt}
-                onPromptSave={(newPrompt) => setSystemPrompt(newPrompt)}
-                models={models}
-                setModels={setModels}
-              />
-            )}
+                {activePortal === 'teacher' && (
+                  <TeacherPortal
+                    currentView={subViews.teacher}
+                    onViewChange={handleSubViewChange}
+                    aiResponseTrigger={triggerAIResponse}
+                    isThinking={isThinking}
+                  />
+                )}
 
-            {activePortal === 'system' && (
-              <SystemPortal
-                currentView={subViews.system}
-                onViewChange={handleSubViewChange}
-                language={language}
-                onLanguageChange={(lang) => setLanguage(lang)}
-                userRole={userRole}
-                onRoleChange={(role) => setUserRole(role)}
-              />
-            )}
+                {activePortal === 'parent' && (
+                  <ParentPortal
+                    currentView={subViews.parent}
+                    onViewChange={handleSubViewChange}
+                  />
+                )}
+
+                {activePortal === 'brain' && (
+                  <AIBrainPortal
+                    currentView={subViews.brain}
+                    onViewChange={handleSubViewChange}
+                    systemPrompt={systemPrompt}
+                    onPromptSave={(newPrompt) => setSystemPrompt(newPrompt)}
+                    models={models}
+                    setModels={setModels}
+                  />
+                )}
+
+                {activePortal === 'system' && (
+                  <SystemPortal
+                    currentView={subViews.system}
+                    onViewChange={handleSubViewChange}
+                    language={language}
+                    onLanguageChange={(lang) => setLanguage(lang)}
+                    userRole={userRole}
+                    onRoleChange={(role) => setUserRole(role)}
+                  />
+                )}
+              </div>
+
+            </div>
+
           </div>
 
+          {/* Microphone & Camera controls - Positioned at the viewport root to prevent clipping or layout scrolling issues! */}
+          <MicrophoneCameraPanel 
+            onVolumeChange={(vol) => setMicVolume(vol)}
+            isModelSpeaking={isModelSpeaking}
+            isThinking={isThinking}
+            onRaiseHand={() => setIsHandRaised(!isHandRaised)}
+            isHandRaised={isHandRaised}
+            triggerAIResponse={triggerAIResponse}
+          />
+
         </div>
-
-      </div>
-
-      {/* Microphone & Camera controls - Positioned at the viewport root to prevent clipping or layout scrolling issues! */}
-      <MicrophoneCameraPanel 
-        onVolumeChange={(vol) => setMicVolume(vol)}
-        isModelSpeaking={isModelSpeaking}
-        isThinking={isThinking}
-        onRaiseHand={() => setIsHandRaised(!isHandRaised)}
-        isHandRaised={isHandRaised}
-        triggerAIResponse={triggerAIResponse}
-      />
-
-    </div>
+      )}
+    </>
   );
 }
